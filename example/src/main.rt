@@ -1,0 +1,61 @@
+// Copyright 2026 The either-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Uses `Either`, and proves something about a function that does: one step of the Collatz walk.
+
+ghost { from Rattle.either.types use Left, Right };
+
+use either::Either::{self, Left, Right};
+
+/// Puts half of an even number on the left, and an odd number as it is on the right.
+#[total]
+pub fn split(n: u32) -> Either<u32, u32>
+    ensures { result ≡ cond (eqb (n % 2) 0) (Left (n / 2)) (Right n) }
+{
+    if n % 2 == 0 { Left(n / 2) } else { Right(n) }
+}
+
+/// One step of the Collatz walk: half of an even number, and three times an odd number, plus one.
+#[total]
+pub fn step(n: u32) -> u32
+    requires { n ≤ 1000000 }
+    ensures { result ≡ cond (eqb (n % 2) 0) (n / 2) (3 * n + 1) }
+{
+    split(n).either(
+        |half| ensures { result ≡ half } { half },
+        |odd| requires { odd ≤ 1000000 } ensures { result ≡ 3 * odd + 1 } { odd * 3 + 1 },
+    )
+}
+
+/// Flipping twice gives the value back. The proof uses the law `flip_flip` of the library's specs.
+#[total]
+pub fn flip_twice<L, R>(e: Either<L, R>) -> Either<L, R>
+    ensures { result ≡ e }
+{
+    e.flip().flip()
+}
+
+#[unconfined]
+fn main() {
+    let mut n = 27u32;
+    let mut steps = 0u32;
+    while n != 1 && n <= 1000000 {
+        n = step(n);
+        steps = steps.wrapping_add(1);
+    }
+    println!("27 reaches {n} in {steps} steps");
+
+    let word: Either<usize, &str> = Left(3);
+    let doubled = word.map_left(|n| n.wrapping_mul(2));
+    assert!(doubled == Left(6));
+
+    let size = doubled.either(|n| n, |s| s.len()); // one closure for each side
+    assert!(size == 6);
+
+    assert!(doubled.flip() == Right(6));
+    assert!(Right::<usize, &str>("x").left().is_none());
+
+    let evens = if steps % 2 == 0 { Either::Left(0..4u32) } else { Either::Right(10..14u32) };
+    let all: Vec<u32> = evens.collect();
+    println!("{all:?}");
+}

@@ -1,0 +1,81 @@
+// Copyright 2026 The either-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the derived comparisons say, as functions that nothing calls. Each one's contract is proved, so a change that
+//! breaks one of these laws fails the build.
+
+use crate::Either::{self, Left, Right};
+use std::cmp::Ordering;
+
+ghost { from Rattle.either.types use Left, Right };
+
+pub(crate) fn left_not_right<L: PartialEq + Drop, R: PartialEq + Drop>(l: L, r: R) -> bool
+    ensures { result ≡ false }
+{
+    Left::<L, R>(l) == Right::<L, R>(r)
+}
+
+pub(crate) fn left_before_right<L: Ord + Drop, R: Ord + Drop>(l: L, r: R) -> Ordering
+    ensures { result ≡ specs.cmp.Less }
+{
+    Left::<L, R>(l).cmp(&Right::<L, R>(r))
+}
+
+pub(crate) fn right_not_left<L: PartialEq + Drop, R: PartialEq + Drop>(l: L, r: R) -> bool
+    ensures { result ≡ false }
+{
+    Right::<L, R>(r) == Left::<L, R>(l)
+}
+
+pub(crate) fn left_eq<L: PartialEq + Drop, R: PartialEq + Drop>(a: L, b: L) -> bool
+    ensures { result ≡ L-PartialEq.eq a b }
+{
+    Left::<L, R>(a) == Left::<L, R>(b)
+}
+
+pub(crate) fn right_eq<L: PartialEq + Drop, R: PartialEq + Drop>(a: R, b: R) -> bool
+    ensures { result ≡ R-PartialEq.eq a b }
+{
+    Right::<L, R>(a) == Right::<L, R>(b)
+}
+
+pub(crate) fn right_after_left<L: Ord + Drop, R: Ord + Drop>(l: L, r: R) -> Ordering
+    ensures { result ≡ specs.cmp.Greater }
+{
+    Right::<L, R>(r).cmp(&Left::<L, R>(l))
+}
+
+pub(crate) fn left_cmp<L: Ord + Drop, R: Ord + Drop>(a: L, b: L) -> Ordering
+    ensures { result ≡ L-Ord.cmp a b }
+{
+    Left::<L, R>(a).cmp(&Left::<L, R>(b))
+}
+
+pub(crate) fn right_cmp<L: Ord + Drop, R: Ord + Drop>(a: R, b: R) -> Ordering
+    ensures { result ≡ R-Ord.cmp a b }
+{
+    Right::<L, R>(a).cmp(&Right::<L, R>(b))
+}
+
+pub(crate) fn left_partial_cmp<L: PartialOrd + Drop, R: PartialOrd + Drop>(a: L, b: L) -> Option<Ordering>
+    ensures { result ≡ L-PartialOrd.partial_cmp a b }
+{
+    Left::<L, R>(a).partial_cmp(&Left::<L, R>(b))
+}
+
+pub(crate) fn left_before_right_partial<L: PartialOrd + Drop, R: PartialOrd + Drop>(l: L, r: R) -> Option<Ordering>
+    ensures { result ≡ Some specs.cmp.Less }
+{
+    Left::<L, R>(l).partial_cmp(&Right::<L, R>(r))
+}
+
+pub(crate) fn cloned_whole<L: Clone, R: Clone>(e: &Either<L, R>) -> Either<L, R>
+    ensures {
+        elim e.now [
+            | Left l ↦ (c : L) × (result ≡ Left c) × L-Clone.is_clone l c
+            | Right r ↦ (c : R) × (result ≡ Right c) × R-Clone.is_clone r c
+        ]
+    }
+{
+    e.clone()
+}

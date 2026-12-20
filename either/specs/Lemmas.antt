@@ -1,0 +1,65 @@
+-- Copyright 2026 The either-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- For callers: how the plain functions of `Lib.antt` fit together.
+
+from Rattle.either.specs use
+    factor_err, factor_first, factor_none, factor_ok, factor_second, flip, from_result, into_inner, is_left,
+    is_right, left, right, to_result
+from Rattle.either.types use Either, Left, Right
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, false, not, true
+from std.Path use ◌≡◌, refl
+
+mod _ {L R : Type 0} where
+  -- Flipping twice gives the value back.
+  pub flip_flip : (e : Either L R) → flip (flip e) ≡ e
+  flip_flip (Left _) = refl
+  flip_flip (Right _) = refl
+
+  -- A value is on the right exactly when it isn't on the left.
+  pub is_right_not_left : (e : Either L R) → is_right e ≡ not (is_left e)
+  is_right_not_left (Left _) = refl
+  is_right_not_left (Right _) = refl
+
+  -- Flipping swaps the tests.
+  pub is_left_flip : (e : Either L R) → is_left (flip e) ≡ is_right e
+  is_left_flip (Left _) = refl
+  is_left_flip (Right _) = refl
+
+  -- Flipping swaps `left` and `right`.
+  pub left_flip : (e : Either L R) → left (flip e) ≡ right e
+  left_flip (Left _) = refl
+  left_flip (Right _) = refl
+
+  pub right_flip : (e : Either L R) → right (flip e) ≡ left e
+  right_flip (Left _) = refl
+  right_flip (Right _) = refl
+
+  -- Going to a `Result` and back, or back and to, changes nothing.
+  pub from_to_result : (e : Either L R) → from_result (to_result e) ≡ e
+  from_to_result (Left _) = refl
+  from_to_result (Right _) = refl
+
+  pub to_from_result : (r : Result R L) → to_result (from_result r) ≡ r
+  to_from_result (Ok _) = refl
+  to_from_result (Err _) = refl
+
+mod _ {T : Type 0} where
+  -- With one type on both sides, the side doesn't change what `into_inner` gives.
+  pub into_inner_flip : (e : Either T T) → into_inner (flip e) ≡ into_inner e
+  into_inner_flip (Left _) = refl
+  into_inner_flip (Right _) = refl
+
+mod _ {L R : Type 0} where
+  -- `factor_none` gives `None` only for a `None`, and keeps the side of a `Some`.
+  pub factor_none_some : (l : L) → factor_none {L = L} {R = R} (Left (Some l)) ≡ Some (Left l)
+  factor_none_some _ = refl
+
+  pub factor_none_none : factor_none {L = L} {R = R} (Left None) ≡ None
+  factor_none_none = refl
+
+mod _ {T L R : Type 0} where
+  -- `factor_first` and `factor_second` keep the common part.
+  pub factor_first_common : (e : Either (T × L) (T × R)) → (factor_first e).0 ≡ elim e [ Left p ↦ p.0 | Right p ↦ p.0 ]
+  factor_first_common (Left _) = refl
+  factor_first_common (Right _) = refl

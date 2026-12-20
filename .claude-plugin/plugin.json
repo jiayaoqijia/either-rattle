@@ -1,0 +1,12 @@
+{
+  "name": "either-rattle",
+  "version": "0.1.0",
+  "description": "Use either-rattle, a proved `Either<L, R>` for Rattle, a sum type with two cases.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/either-rattle",
+  "repository": "https://github.com/jiayaoqijia/either-rattle"
+}

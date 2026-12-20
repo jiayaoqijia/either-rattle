@@ -1,0 +1,18 @@
+-- Copyright 2026 The either-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.either.specs use flip
+from Rattle.either.specs.Lemmas use flip_flip
+from Rattle.example.crate.needs use flip_twice-returns-goal
+from std.Path use ◌≡◌, ◌∙◌, ap
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub flip_twice-returns {𝓁} : flip_twice-returns-goal {𝓁}
+flip_twice-returns known before =
+    before.flip-2.ensures.value
+      ∙ ap flip before.flip.ensures.value
+      ∙ flip_flip before.args.e

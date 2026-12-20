@@ -1,0 +1,86 @@
+-- Copyright 2026 The either-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What each function of `Either` gives, as plain functions on its two cases.
+
+from Rattle.either.types use Either, Left, Right
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, false, true
+
+pub use Rattle.core.specs.Traits.Cmp as cmp
+
+pub mod Lemmas
+
+mod _ {L R : Type 0} where
+  -- True for `Left`.
+  abbrev pub is_left : Either L R → Bool
+  is_left (Left _) = true
+  is_left (Right _) = false
+
+  -- True for `Right`.
+  abbrev pub is_right : Either L R → Bool
+  is_right (Left _) = false
+  is_right (Right _) = true
+
+  -- The value of a `Left`, and nothing for a `Right`.
+  abbrev pub left : Either L R → Option L
+  left (Left l) = Some l
+  left (Right _) = None
+
+  -- The value of a `Right`, and nothing for a `Left`.
+  abbrev pub right : Either L R → Option R
+  right (Left _) = None
+  right (Right r) = Some r
+
+  -- The same value, on the other side.
+  abbrev pub flip : Either L R → Either R L
+  flip (Left l) = Right l
+  flip (Right r) = Left r
+
+  -- A `Right` is `Ok` and a `Left` is `Err`, as the conversion in `either` has it.
+  abbrev pub to_result : Either L R → Result R L
+  to_result (Left l) = Err l
+  to_result (Right r) = Ok r
+
+  abbrev pub from_result : Result R L → Either L R
+  from_result (Err l) = Left l
+  from_result (Ok r) = Right r
+
+mod _ {T : Type 0} where
+  -- The value, from whichever side.
+  abbrev pub into_inner : Either T T → T
+  into_inner (Left t) = t
+  into_inner (Right t) = t
+
+mod _ {L R : Type 0} where
+  -- `Left (Some l)` becomes `Some (Left l)`, `Right (Some r)` becomes `Some (Right r)`, and a `None` stays one.
+  abbrev pub factor_none : Either (Option L) (Option R) → Option (Either L R)
+  factor_none (Left (Some l)) = Some (Left l)
+  factor_none (Left None) = None
+  factor_none (Right (Some r)) = Some (Right r)
+  factor_none (Right None) = None
+
+mod _ {L R E : Type 0} where
+  -- An `Ok` keeps its side, and an `Err` is the same on both.
+  abbrev pub factor_err : Either (Result L E) (Result R E) → Result (Either L R) E
+  factor_err (Left (Ok l)) = Ok (Left l)
+  factor_err (Left (Err e)) = Err e
+  factor_err (Right (Ok r)) = Ok (Right r)
+  factor_err (Right (Err e)) = Err e
+
+mod _ {T L R : Type 0} where
+  -- An `Err` keeps its side, and an `Ok` is the same on both.
+  abbrev pub factor_ok : Either (Result T L) (Result T R) → Result T (Either L R)
+  factor_ok (Left (Ok t)) = Ok t
+  factor_ok (Left (Err l)) = Err (Left l)
+  factor_ok (Right (Ok t)) = Ok t
+  factor_ok (Right (Err r)) = Err (Right r)
+
+  -- The first of the pair is the same on both sides, and the second keeps its side.
+  abbrev pub factor_first : Either (T × L) (T × R) → T × Either L R
+  factor_first (Left (t, l)) = (t, Left l)
+  factor_first (Right (t, r)) = (t, Right r)
+
+  -- The second of the pair is the same on both sides, and the first keeps its side.
+  abbrev pub factor_second : Either (L × T) (R × T) → Either L R × T
+  factor_second (Left (l, t)) = (Left l, t)
+  factor_second (Right (r, t)) = (Right r, t)

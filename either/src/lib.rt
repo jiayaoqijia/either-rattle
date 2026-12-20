@@ -1,0 +1,754 @@
+// Copyright 2026 The either-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A value that is one of two types, with the interface of the Rust crate `either`.
+//!
+//! `specs/Lib.antt` says what the plain functions give, and each contract here says what the function does to its
+//! arguments, including what it calls its closures with.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod laws;
+
+use std::marker::Unconditional;
+
+#[derive(Clone, Copy, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Either<L, R> {
+    Left(L),
+    Right(R),
+}
+
+pub use Either::{Left, Right};
+
+ghost { from Rattle.either.types use Left, Right };
+
+impl<L, R> Either<L, R> {
+    #[inline]
+    pub fn is_left(&self) -> bool
+        ensures { result ≡ specs.is_left self.now }
+    {
+        match self {
+            Left(_) => true,
+            Right(_) => false,
+        }
+    }
+
+    #[inline]
+    pub fn is_right(&self) -> bool
+        ensures { result ≡ specs.is_right self.now }
+    {
+        match self {
+            Left(_) => false,
+            Right(_) => true,
+        }
+    }
+
+    #[inline]
+    pub fn as_ref(&self) -> Either<&L, &R>
+        ensures { self.now ≡ elim result [ Left value ↦ Left value.now | Right value ↦ Right value.now ] }
+    {
+        match self {
+            Left(l) => Left(l),
+            Right(r) => Right(r),
+        }
+    }
+
+    #[inline]
+    pub fn as_mut(&mut self) -> Either<&mut L, &mut R>
+        ensures found { self.old ≡ elim result [ Left value ↦ Left value.old | Right value ↦ Right value.old ] }
+        ensures updates { self.new ≡ elim result [ Left value ↦ Left value.new | Right value ↦ Right value.new ] }
+    {
+        match self {
+            Left(l) => Left(l),
+            Right(r) => Right(r),
+        }
+    }
+
+    #[inline]
+    pub fn flip(self) -> Either<R, L>
+        ensures { result ≡ specs.flip self }
+    {
+        match self {
+            Left(l) => Right(l),
+            Right(r) => Left(r),
+        }
+    }
+
+    #[inline]
+    pub fn map_left<M, F: FnOnce(L) -> M + Drop>(self, f: F) -> Either<M, R>
+        requires { (l : L) (_ : self ≡ Left l) → F-FnOnce.pre f l }
+        ensures {
+            elim self [
+                | Left l ↦ (m : M) × (result ≡ Left m) × F-FnOnce.post f l m
+                | Right r ↦ (result ≡ Right r) × F-Drop.dropped f
+            ]
+        }
+    {
+        match self {
+            Left(l) => Left(f(l)),
+            Right(r) => Right(r),
+        }
+    }
+
+    #[inline]
+    pub fn map_right<S, F: FnOnce(R) -> S + Drop>(self, f: F) -> Either<L, S>
+        requires { (r : R) (_ : self ≡ Right r) → F-FnOnce.pre f r }
+        ensures {
+            elim self [
+                | Left l ↦ (result ≡ Left l) × F-Drop.dropped f
+                | Right r ↦ (s : S) × (result ≡ Right s) × F-FnOnce.post f r s
+            ]
+        }
+    {
+        match self {
+            Left(l) => Left(l),
+            Right(r) => Right(f(r)),
+        }
+    }
+
+    #[inline]
+    pub fn map_either<M, S, F: FnOnce(L) -> M + Drop, G: FnOnce(R) -> S + Drop>(self, f: F, g: G) -> Either<M, S>
+        requires if_left { (l : L) (_ : self ≡ Left l) → F-FnOnce.pre f l }
+        requires if_right { (r : R) (_ : self ≡ Right r) → G-FnOnce.pre g r }
+        ensures {
+            elim self [
+                | Left l ↦ (m : M) × (result ≡ Left m) × F-FnOnce.post f l m × G-Drop.dropped g
+                | Right r ↦ (s : S) × (result ≡ Right s) × G-FnOnce.post g r s × F-Drop.dropped f
+            ]
+        }
+    {
+        match self {
+            Left(l) => Left(f(l)),
+            Right(r) => Right(g(r)),
+        }
+    }
+
+    #[inline]
+    pub fn map_either_with<Ctx, M, S, F: FnOnce(Ctx, L) -> M + Drop, G: FnOnce(Ctx, R) -> S + Drop>(
+        self,
+        ctx: Ctx,
+        f: F,
+        g: G,
+    ) -> Either<M, S>
+        requires if_left { (l : L) (_ : self ≡ Left l) → F-FnOnce.pre f (ctx, l) }
+        requires if_right { (r : R) (_ : self ≡ Right r) → G-FnOnce.pre g (ctx, r) }
+        ensures {
+            elim self [
+                | Left l ↦ (m : M) × (result ≡ Left m) × F-FnOnce.post f (ctx, l) m × G-Drop.dropped g
+                | Right r ↦ (s : S) × (result ≡ Right s) × G-FnOnce.post g (ctx, r) s × F-Drop.dropped f
+            ]
+        }
+    {
+        match self {
+            Left(l) => Left(f(ctx, l)),
+            Right(r) => Right(g(ctx, r)),
+        }
+    }
+
+    #[inline]
+    pub fn either<T, F: FnOnce(L) -> T + Drop, G: FnOnce(R) -> T + Drop>(self, f: F, g: G) -> T
+        requires if_left { (l : L) (_ : self ≡ Left l) → F-FnOnce.pre f l }
+        requires if_right { (r : R) (_ : self ≡ Right r) → G-FnOnce.pre g r }
+        ensures {
+            elim self [
+                | Left l ↦ F-FnOnce.post f l result × G-Drop.dropped g
+                | Right r ↦ G-FnOnce.post g r result × F-Drop.dropped f
+            ]
+        }
+    {
+        match self {
+            Left(l) => f(l),
+            Right(r) => g(r),
+        }
+    }
+
+    #[inline]
+    pub fn either_with<Ctx, T, F: FnOnce(Ctx, L) -> T + Drop, G: FnOnce(Ctx, R) -> T + Drop>(
+        self,
+        ctx: Ctx,
+        f: F,
+        g: G,
+    ) -> T
+        requires if_left { (l : L) (_ : self ≡ Left l) → F-FnOnce.pre f (ctx, l) }
+        requires if_right { (r : R) (_ : self ≡ Right r) → G-FnOnce.pre g (ctx, r) }
+        ensures {
+            elim self [
+                | Left l ↦ F-FnOnce.post f (ctx, l) result × G-Drop.dropped g
+                | Right r ↦ G-FnOnce.post g (ctx, r) result × F-Drop.dropped f
+            ]
+        }
+    {
+        match self {
+            Left(l) => f(ctx, l),
+            Right(r) => g(ctx, r),
+        }
+    }
+
+    #[inline]
+    pub fn left_and_then<S, F: FnOnce(L) -> Either<S, R> + Drop>(self, f: F) -> Either<S, R>
+        requires { (l : L) (_ : self ≡ Left l) → F-FnOnce.pre f l }
+        ensures {
+            elim self [
+                | Left l ↦ F-FnOnce.post f l result
+                | Right r ↦ (result ≡ Right r) × F-Drop.dropped f
+            ]
+        }
+    {
+        match self {
+            Left(l) => f(l),
+            Right(r) => Right(r),
+        }
+    }
+
+    #[inline]
+    pub fn right_and_then<S, F: FnOnce(R) -> Either<L, S> + Drop>(self, f: F) -> Either<L, S>
+        requires { (r : R) (_ : self ≡ Right r) → F-FnOnce.pre f r }
+        ensures {
+            elim self [
+                | Left l ↦ (result ≡ Left l) × F-Drop.dropped f
+                | Right r ↦ F-FnOnce.post f r result
+            ]
+        }
+    {
+        match self {
+            Left(l) => Left(l),
+            Right(r) => f(r),
+        }
+    }
+
+    #[inline]
+    pub fn left_or_else<F: FnOnce(R) -> L + Drop>(self, f: F) -> L
+        requires { (r : R) (_ : self ≡ Right r) → F-FnOnce.pre f r }
+        ensures {
+            elim self [
+                | Left l ↦ (result ≡ l) × F-Drop.dropped f
+                | Right r ↦ F-FnOnce.post f r result
+            ]
+        }
+    {
+        match self {
+            Left(l) => l,
+            Right(r) => f(r),
+        }
+    }
+
+    #[inline]
+    pub fn right_or_else<F: FnOnce(L) -> R + Drop>(self, f: F) -> R
+        requires { (l : L) (_ : self ≡ Left l) → F-FnOnce.pre f l }
+        ensures {
+            elim self [
+                | Left l ↦ F-FnOnce.post f l result
+                | Right r ↦ (result ≡ r) × F-Drop.dropped f
+            ]
+        }
+    {
+        match self {
+            Left(l) => f(l),
+            Right(r) => r,
+        }
+    }
+
+    #[inline]
+    pub fn inspect_left<F: FnOnce(&L) + Drop>(self, f: F) -> Either<L, R>
+        requires { (l : L) (_ : self ≡ Left l) → F-FnOnce.pre f (record { now = l }) }
+        ensures { result ≡ self }
+        ensures called { (l : L) → self ≡ Left l → F-FnOnce.post f (record { now = l }) tt }
+        ensures dropped { (r : R) → self ≡ Right r → F-Drop.dropped f }
+    {
+        if let Left(l) = &self {
+            f(l);
+        }
+        self
+    }
+
+    #[inline]
+    pub fn inspect_right<F: FnOnce(&R) + Drop>(self, f: F) -> Either<L, R>
+        requires { (r : R) (_ : self ≡ Right r) → F-FnOnce.pre f (record { now = r }) }
+        ensures { result ≡ self }
+        ensures called { (r : R) → self ≡ Right r → F-FnOnce.post f (record { now = r }) tt }
+        ensures dropped { (l : L) → self ≡ Left l → F-Drop.dropped f }
+    {
+        if let Right(r) = &self {
+            f(r);
+        }
+        self
+    }
+}
+
+// ---- Where one side is dropped
+
+impl<L: Drop, R: Drop> Either<L, R> {
+    #[inline]
+    pub fn left(self) -> Option<L>
+        ensures { result ≡ specs.left self }
+        ensures { (r : R) → self ≡ Right r → R-Drop.dropped r }
+    {
+        match self {
+            Left(l) => Some(l),
+            Right(_r) => None,
+        }
+    }
+
+    #[inline]
+    pub fn right(self) -> Option<R>
+        ensures { result ≡ specs.right self }
+        ensures { (l : L) → self ≡ Left l → L-Drop.dropped l }
+    {
+        match self {
+            Left(_l) => None,
+            Right(r) => Some(r),
+        }
+    }
+
+    #[inline]
+    pub fn is_left_and<F: FnOnce(L) -> bool + Drop>(self, f: F) -> bool
+        requires { (l : L) (_ : self ≡ Left l) → F-FnOnce.pre f l }
+        ensures {
+            elim self [
+                | Left l ↦ F-FnOnce.post f l result
+                | Right r ↦ (result ≡ false) × F-Drop.dropped f × R-Drop.dropped r
+            ]
+        }
+    {
+        match self {
+            Left(l) => f(l),
+            Right(_r) => false,
+        }
+    }
+
+    #[inline]
+    pub fn is_right_and<F: FnOnce(R) -> bool + Drop>(self, f: F) -> bool
+        requires { (r : R) (_ : self ≡ Right r) → F-FnOnce.pre f r }
+        ensures {
+            elim self [
+                | Left l ↦ (result ≡ false) × F-Drop.dropped f × L-Drop.dropped l
+                | Right r ↦ F-FnOnce.post f r result
+            ]
+        }
+    {
+        match self {
+            Left(_l) => false,
+            Right(r) => f(r),
+        }
+    }
+
+    #[inline]
+    pub fn is_left_or<F: FnOnce(R) -> bool + Drop>(self, f: F) -> bool
+        requires { (r : R) (_ : self ≡ Right r) → F-FnOnce.pre f r }
+        ensures {
+            elim self [
+                | Left l ↦ (result ≡ true) × F-Drop.dropped f × L-Drop.dropped l
+                | Right r ↦ F-FnOnce.post f r result
+            ]
+        }
+    {
+        match self {
+            Left(_l) => true,
+            Right(r) => f(r),
+        }
+    }
+
+    #[inline]
+    pub fn is_right_or<F: FnOnce(L) -> bool + Drop>(self, f: F) -> bool
+        requires { (l : L) (_ : self ≡ Left l) → F-FnOnce.pre f l }
+        ensures {
+            elim self [
+                | Left l ↦ F-FnOnce.post f l result
+                | Right r ↦ (result ≡ true) × F-Drop.dropped f × R-Drop.dropped r
+            ]
+        }
+    {
+        match self {
+            Left(l) => f(l),
+            Right(_r) => true,
+        }
+    }
+
+    #[inline]
+    pub fn left_or(self, other: L) -> L
+        ensures { result ≡ elim self [ Left l ↦ l | Right _ ↦ other ] }
+        ensures { (l : L) → self ≡ Left l → L-Drop.dropped other }
+        ensures { (r : R) → self ≡ Right r → R-Drop.dropped r }
+    {
+        match self {
+            Left(l) => l,
+            Right(_r) => other,
+        }
+    }
+
+    #[inline]
+    pub fn right_or(self, other: R) -> R
+        ensures { result ≡ elim self [ Left _ ↦ other | Right r ↦ r ] }
+        ensures { (l : L) → self ≡ Left l → L-Drop.dropped l }
+        ensures { (r : R) → self ≡ Right r → R-Drop.dropped other }
+    {
+        match self {
+            Left(_l) => other,
+            Right(r) => r,
+        }
+    }
+
+    #[inline]
+    pub fn left_or_default(self) -> L
+    where
+        L: Default,
+        ensures { (l : L) → self ≡ Left l → result ≡ l }
+        ensures { (r : R) → self ≡ Right r → L-Default.is_default result × R-Drop.dropped r }
+    {
+        match self {
+            Left(l) => l,
+            Right(_r) => L::default(),
+        }
+    }
+
+    #[inline]
+    pub fn right_or_default(self) -> R
+    where
+        R: Default,
+        ensures { (l : L) → self ≡ Left l → R-Default.is_default result × L-Drop.dropped l }
+        ensures { (r : R) → self ≡ Right r → result ≡ r }
+    {
+        match self {
+            Left(_l) => R::default(),
+            Right(r) => r,
+        }
+    }
+
+    #[inline]
+    pub fn map_left_or<S: Drop, F: FnOnce(L) -> S + Drop>(self, default: S, f: F) -> S
+        requires { (l : L) (_ : self ≡ Left l) → F-FnOnce.pre f l }
+        ensures {
+            elim self [
+                | Left l ↦ F-FnOnce.post f l result × S-Drop.dropped default
+                | Right r ↦ (result ≡ default) × F-Drop.dropped f × R-Drop.dropped r
+            ]
+        }
+    {
+        match self {
+            Left(l) => f(l),
+            Right(_r) => default,
+        }
+    }
+
+    #[inline]
+    pub fn map_right_or<S: Drop, F: FnOnce(R) -> S + Drop>(self, default: S, f: F) -> S
+        requires { (r : R) (_ : self ≡ Right r) → F-FnOnce.pre f r }
+        ensures {
+            elim self [
+                | Left l ↦ (result ≡ default) × F-Drop.dropped f × L-Drop.dropped l
+                | Right r ↦ F-FnOnce.post f r result × S-Drop.dropped default
+            ]
+        }
+    {
+        match self {
+            Left(_l) => default,
+            Right(r) => f(r),
+        }
+    }
+
+    #[inline]
+    pub fn left_and<S: Drop>(self, other: Either<S, R>) -> Either<S, R>
+        ensures { result ≡ elim self [ Left _ ↦ other | Right r ↦ Right r ] }
+        ensures { (l : L) → self ≡ Left l → L-Drop.dropped l }
+        ensures { (r : R) (s : S) → self ≡ Right r → other ≡ Left s → S-Drop.dropped s }
+        ensures { (r : R) (q : R) → self ≡ Right r → other ≡ Right q → R-Drop.dropped q }
+    {
+        match self {
+            Left(_l) => other,
+            Right(r) => Right(r),
+        }
+    }
+
+    #[inline]
+    pub fn right_and<S: Drop>(self, other: Either<L, S>) -> Either<L, S>
+        ensures { result ≡ elim self [ Left l ↦ Left l | Right _ ↦ other ] }
+        ensures { (r : R) → self ≡ Right r → R-Drop.dropped r }
+        ensures { (l : L) (s : S) → self ≡ Left l → other ≡ Right s → S-Drop.dropped s }
+        ensures { (l : L) (k : L) → self ≡ Left l → other ≡ Left k → L-Drop.dropped k }
+    {
+        match self {
+            Left(l) => Left(l),
+            Right(_r) => other,
+        }
+    }
+}
+
+// ---- Where the other side is a reason to panic
+
+impl<L, R> Either<L, R> {
+    #[inline]
+    #[track_caller]
+    pub fn unwrap_left(self) -> L
+        ensures { self ≡ Left result }
+        panics_only_if { (r : R) × (self ≡ Right r) }
+    {
+        match self {
+            Left(l) => l,
+            Right(_r) => std::process::abort(),
+        }
+    }
+
+    #[inline]
+    #[track_caller]
+    pub fn unwrap_right(self) -> R
+        ensures { self ≡ Right result }
+        panics_only_if { (l : L) × (self ≡ Left l) }
+    {
+        match self {
+            Left(_l) => std::process::abort(),
+            Right(r) => r,
+        }
+    }
+
+    #[inline]
+    #[track_caller]
+    pub fn expect_left(self, msg: &str) -> L
+        ensures { self ≡ Left result }
+        panics_only_if { (r : R) × (self ≡ Right r) }
+    {
+        match self {
+            Left(l) => l,
+            Right(_r) => std::process::abort(),
+        }
+    }
+
+    #[inline]
+    #[track_caller]
+    pub fn expect_right(self, msg: &str) -> R
+        ensures { self ≡ Right result }
+        panics_only_if { (l : L) × (self ≡ Left l) }
+    {
+        match self {
+            Left(_l) => std::process::abort(),
+            Right(r) => r,
+        }
+    }
+}
+
+// ---- Between `Either` and `Result`
+
+impl<L, R> From<Result<R, L>> for Either<L, R> {
+    ghost from_gives = { λ r result. result ≡ specs.from_result r };
+
+    #[inline]
+    fn from(r: Result<R, L>) -> Either<L, R> {
+        match r {
+            Err(e) => Left(e),
+            Ok(o) => Right(o),
+        }
+    }
+}
+
+impl<L, R> From<Either<L, R>> for Result<R, L> {
+    ghost from_gives = { λ e result. result ≡ specs.to_result e };
+
+    #[inline]
+    fn from(e: Either<L, R>) -> Result<R, L> {
+        match e {
+            Left(l) => Err(l),
+            Right(r) => Ok(r),
+        }
+    }
+}
+
+// ---- Where both sides hold the same type
+
+impl<T> Either<T, T> {
+    #[inline]
+    pub fn into_inner(self) -> T
+        ensures { result ≡ specs.into_inner self }
+    {
+        match self {
+            Left(t) => t,
+            Right(t) => t,
+        }
+    }
+
+    #[inline]
+    pub fn map<M, F: FnOnce(T) -> M + Drop>(self, f: F) -> Either<M, M>
+        requires if_left { (t : T) (_ : self ≡ Left t) → F-FnOnce.pre f t }
+        requires if_right { (t : T) (_ : self ≡ Right t) → F-FnOnce.pre f t }
+        ensures {
+            elim self [
+                | Left t ↦ (m : M) × (result ≡ Left m) × F-FnOnce.post f t m
+                | Right t ↦ (m : M) × (result ≡ Right m) × F-FnOnce.post f t m
+            ]
+        }
+    {
+        match self {
+            Left(t) => Left(f(t)),
+            Right(t) => Right(f(t)),
+        }
+    }
+}
+
+// ---- Moving the common part out
+
+impl<L, R> Either<Option<L>, Option<R>> {
+    #[inline]
+    pub fn factor_none(self) -> Option<Either<L, R>>
+        ensures { result ≡ specs.factor_none self }
+    {
+        match self {
+            Left(Some(l)) => Some(Left(l)),
+            Left(None) => None,
+            Right(Some(r)) => Some(Right(r)),
+            Right(None) => None,
+        }
+    }
+}
+
+impl<L, R, E> Either<Result<L, E>, Result<R, E>> {
+    #[inline]
+    pub fn factor_err(self) -> Result<Either<L, R>, E>
+        ensures { result ≡ specs.factor_err self }
+    {
+        match self {
+            Left(Ok(l)) => Ok(Left(l)),
+            Left(Err(e)) => Err(e),
+            Right(Ok(r)) => Ok(Right(r)),
+            Right(Err(e)) => Err(e),
+        }
+    }
+}
+
+impl<T, L, R> Either<Result<T, L>, Result<T, R>> {
+    #[inline]
+    pub fn factor_ok(self) -> Result<T, Either<L, R>>
+        ensures { result ≡ specs.factor_ok self }
+    {
+        match self {
+            Left(Ok(t)) => Ok(t),
+            Left(Err(l)) => Err(Left(l)),
+            Right(Ok(t)) => Ok(t),
+            Right(Err(r)) => Err(Right(r)),
+        }
+    }
+}
+
+impl<T, L, R> Either<(T, L), (T, R)> {
+    #[inline]
+    pub fn factor_first(self) -> (T, Either<L, R>)
+        ensures { result ≡ specs.factor_first self }
+    {
+        match self {
+            Left((t, l)) => (t, Left(l)),
+            Right((t, r)) => (t, Right(r)),
+        }
+    }
+}
+
+impl<T, L, R> Either<(L, T), (R, T)> {
+    #[inline]
+    pub fn factor_second(self) -> (Either<L, R>, T)
+        ensures { result ≡ specs.factor_second self }
+    {
+        match self {
+            Left((l, t)) => (Left(l), t),
+            Right((r, t)) => (Right(r), t),
+        }
+    }
+}
+
+// ---- From borrows to values
+
+impl<L, R> Either<&L, &R> {
+    #[inline]
+    pub fn copied(self) -> Either<L, R>
+    where
+        L: Copy,
+        R: Copy,
+        ensures { result ≡ elim self [ Left l ↦ Left l.now | Right r ↦ Right r.now ] }
+    {
+        match self {
+            Left(l) => Left(*l),
+            Right(r) => Right(*r),
+        }
+    }
+
+    #[inline]
+    pub fn cloned(self) -> Either<L, R>
+    where
+        L: Clone,
+        R: Clone,
+        ensures {
+            elim self [
+                | Left l ↦ (c : L) × (result ≡ Left c) × L-Clone.is_clone l.now c
+                | Right r ↦ (c : R) × (result ≡ Right c) × R-Clone.is_clone r.now c
+            ]
+        }
+    {
+        match self {
+            Left(l) => Left(L::clone(l)),
+            Right(r) => Right(R::clone(r)),
+        }
+    }
+}
+
+// ---- An `Either` of two iterators
+
+impl<L, R> Iterator for Either<L, R>
+where
+    L: Iterator,
+    R: Iterator<Item = L::Item>,
+{
+    type Item = L::Item;
+
+    ghost next_gives = {
+        λ before result after. elim before [
+            | Left a ↦ (b : L) × (after ≡ Left b) × L-Iterator.next_gives a result b
+            | Right a ↦ (b : R) × (after ≡ Right b) × R-Iterator.next_gives a result b
+        ]
+    };
+
+    #[inline]
+    fn next(&mut self) -> Option<L::Item> {
+        match self {
+            Left(inner) => inner.next(),
+            Right(inner) => inner.next(),
+        }
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match self {
+            Left(inner) => inner.size_hint(),
+            Right(inner) => inner.size_hint(),
+        }
+    }
+}
+
+impl<L, R> DoubleEndedIterator for Either<L, R>
+where
+    L: DoubleEndedIterator,
+    R: DoubleEndedIterator<Item = L::Item>,
+{
+    ghost next_back_gives = {
+        λ before result after. elim before [
+            | Left a ↦ (b : L) × (after ≡ Left b) × L-DoubleEndedIterator.next_back_gives a result b
+            | Right a ↦ (b : R) × (after ≡ Right b) × R-DoubleEndedIterator.next_back_gives a result b
+        ]
+    };
+
+    #[inline]
+    fn next_back(&mut self) -> Option<L::Item> {
+        match self {
+            Left(inner) => inner.next_back(),
+            Right(inner) => inner.next_back(),
+        }
+    }
+}
+
+/// Makes an `Either` of one value, on the side that you choose.
+pub trait IntoEither {
+    /// `Left` if `into_left` is true, and `Right` if not.
+    #[inline]
+    fn into_either(self, into_left: bool) -> Either<Self, Self>
+        ensures { result ≡ cond into_left (Left self) (Right self) }
+    {
+        if into_left { Left(self) } else { Right(self) }
+    }
+}
+
+impl<T> IntoEither for T {}
